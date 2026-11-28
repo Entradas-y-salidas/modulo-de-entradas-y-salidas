@@ -102,6 +102,7 @@ async function registrarMarcaje(eNumber, eventType, source) {
     return;
   }
 
+  let json;
   try {
     const res = await fetch(resolveApiUrl(), {
       method:  'POST',
@@ -109,37 +110,45 @@ async function registrarMarcaje(eNumber, eventType, source) {
       body:    JSON.stringify(payload)
     });
 
-    const json = await res.json();
-
-    if (json.ok) {
-      if (typeof actualizarTablaRecientes === 'function') {
-        actualizarTablaRecientes({
-          id:          json.log_id || null,
-          e_number:    json.user?.e_number || eNumber,
-          event_type:  json.event?.code    || eventType,
-          event_label: json.event?.label   || eventType,
-          check_time:  json.check_time     || horaLocal,
-          status:      json.status         || 'Asistió',
-          source:      source,
-          client_uuid: clientUuid,
-          is_offline:  false
-        });
-      }
-      if (typeof playBeepSound === 'function') playBeepSound(true);
-      if (typeof showToast === 'function') {
-        const nombre = json.user?.full_name || eNumber;
-        const estadoTexto = json.status ? ` (${json.status})` : '';
-        showToast('Marcaje OK', `${nombre} → ${json.event?.label || eventType}${estadoTexto}`, 'success');
-      }
-    } else {
-      if (typeof playBeepSound === 'function') playBeepSound(false);
-      if (typeof showToast === 'function') {
-        showToast('Error', json.message || 'No se pudo registrar.', 'danger');
-      }
+    const rawText = await res.text();
+    try {
+      json = JSON.parse(rawText);
+    } catch (parseErr) {
+      console.error('[Registro] Respuesta no-JSON de register.php:', rawText);
+      await _guardarOfflineYNotificar(payload, horaLocal);
+      return;
     }
   } catch (err) {
     console.warn('[Registro] fetch falló, guardando offline:', err);
     await _guardarOfflineYNotificar(payload, horaLocal);
+    return;
+  }
+
+  if (json.ok) {
+    if (typeof actualizarTablaRecientes === 'function') {
+      actualizarTablaRecientes({
+        id:          json.log_id || null,
+        e_number:    json.user?.e_number || eNumber,
+        event_type:  json.event?.code    || eventType,
+        event_label: json.event?.label   || eventType,
+        check_time:  json.check_time     || horaLocal,
+        status:      json.status         || 'Asistió',
+        source:      source,
+        client_uuid: clientUuid,
+        is_offline:  false
+      });
+    }
+    if (typeof playBeepSound === 'function') playBeepSound(true);
+    if (typeof showToast === 'function') {
+      const nombre = json.user?.full_name || eNumber;
+      const estadoTexto = json.status ? ` (${json.status})` : '';
+      showToast('Marcaje OK', `${nombre} → ${json.event?.label || eventType}${estadoTexto}`, 'success');
+    }
+  } else {
+    if (typeof playBeepSound === 'function') playBeepSound(false);
+    if (typeof showToast === 'function') {
+      showToast('Error', json.message || 'No se pudo registrar.', 'danger');
+    }
   }
 }
 
