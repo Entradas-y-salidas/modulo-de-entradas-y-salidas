@@ -2,17 +2,15 @@
 ?>
 <div class="row g-4">
 
+  <!-- ── Columna izquierda: escáner QR + formulario manual ── -->
   <div class="col-lg-6">
     <div class="card card-uttn h-100">
 
+      <!-- Encabezado con badge de red y badge de cola -->
       <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold text-uttn-primary">
           <i class=""></i>Escáner QR
         </span>
-        <div class="d-flex gap-2 align-items-center">
-          <span id="networkStatusBadge" class="badge bg-secondary">En línea</span>
-          <span id="offlineQueueBadge"  class="badge bg-secondary">Cola: 0</span>
-        </div>
       </div>
 
       <div class="card-body">
@@ -77,7 +75,7 @@
 
       <div class="card-header d-flex justify-content-between align-items-center">
         <span class="fw-semibold text-uttn-primary">
-          <i class="bi bi-clock-history me"></i>Marcajes recientes
+          <i class="bi bi-clock-history me-1"></i>Marcajes recientes
         </span>
         <span class="clock-pill" id="liveClock">--:--:--</span>
       </div>
@@ -107,6 +105,5 @@
 
 </div>
 
+<!-- Contenedor de toasts (esquina inferior derecha) -->
 <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
-
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>

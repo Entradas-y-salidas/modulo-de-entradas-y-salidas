@@ -1,20 +1,20 @@
 <?php
- 
+
 declare(strict_types=1);
- 
+
 namespace Erspc\Shared\Infrastructure;
- 
+
 use mysqli;
 use RuntimeException;
- 
+
 final class Database
 {
-    // Instancia unica de la conexión 
+    // Instancia única de la conexión 
     private static ?mysqli $connection = null;
- 
-    // Cache en memoria para saber si attendance_logs tiene la columna status.
+
+    // Caché en memoria para saber si attendance_logs tiene la columna status
     private static ?bool $hasAttendanceStatusColumn = null;
- 
+
     /**
      * Devuelve la conexión mysqli, creándola si aún no existe.
      *
@@ -25,13 +25,13 @@ final class Database
         if (self::$connection instanceof mysqli) {
             return self::$connection;
         }
- 
+
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
- 
+
         $host     = getenv('ERSPC_DB_HOST') ?: 'localhost';
         $port     = (int) (getenv('ERSPC_DB_PORT') ?: 3306);$dbName   = getenv('ERSPC_DB_NAME') ?: 'erpsc_db';
         $username = getenv('ERSPC_DB_USER') ?: 'root';$password = getenv('ERSPC_DB_PASS') ?: '';
- 
+
         try {
             $mysqli = new mysqli($host,$username, $password,$dbName, $port);$mysqli->set_charset('utf8mb4');
             self::$connection =$mysqli;
@@ -41,14 +41,15 @@ final class Database
             throw new RuntimeException('No se pudo conectar a la base de datos.');
         }
     }
- 
-    // Verifica si la tabla attendance_logs cuenta con la columna `status`.
+
+    // Verifica si la tabla attendance_logs cuenta con la columna `status`
+     
     public static function hasAttendanceStatusColumn(): bool
     {
         if (self::$hasAttendanceStatusColumn !== null) {
             return self::$hasAttendanceStatusColumn;
         }
- 
+
         $db = self::getConnection();
         $stmt =$db->prepare(
             'SELECT 1
@@ -58,14 +59,13 @@ final class Database
                AND COLUMN_NAME = ?
              LIMIT 1'
         );
- 
+
         $tableName  = 'attendance_logs';
         $columnName = 'status';$stmt->bind_param('ss', $tableName,$columnName);
         $stmt->execute();$result = $stmt->get_result();$exists = $result !== false &&$result->num_rows > 0;
         $stmt->close();
- 
+
         self::$hasAttendanceStatusColumn =$exists;
         return $exists;
     }
 }
- 

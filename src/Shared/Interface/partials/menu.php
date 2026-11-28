@@ -1,5 +1,7 @@
 <?php
 $baseUrl = $baseUrl ?? '/ERPSC';
+$currentScript = basename($_SERVER['SCRIPT_NAME'] ?? 'index.php');
+$isReports = ($currentScript === 'reportes.php');
 ?>
 <aside id="sidebarMenu" class="d-flex flex-column justify-content-between py-3">
     <div>
@@ -17,13 +19,13 @@ $baseUrl = $baseUrl ?? '/ERPSC';
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link active" href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>/asistencias">
+                <a class="nav-link <?= $isReports ? '' : 'active' ?>" href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>/">
                     <i class="bi bi-qr-code-scan"></i>
                     <span>Asistencias</span>
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>/reportes">
+                <a class="nav-link <?= $isReports ? 'active' : '' ?>" href="<?= htmlspecialchars($baseUrl, ENT_QUOTES, 'UTF-8') ?>/reportes.php">
                     <i class="bi bi-bar-chart-line"></i>
                     <span>Reportes</span>
                 </a>

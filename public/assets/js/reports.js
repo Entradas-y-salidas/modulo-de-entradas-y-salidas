@@ -3,43 +3,43 @@ function _obtenerParamsReporte() {
   const dateFrom = document.getElementById('reportDateFrom')?.value || '';
   const dateTo   = document.getElementById('reportDateTo')?.value || '';
   const status   = document.getElementById('reportStatus')?.value || '';
- 
+
   if (dateFrom) params.set('date_from', dateFrom);
   if (dateTo)   params.set('date_to', dateTo);
   if (status)   params.set('status', status);
- 
+
   return params;
 }
- 
+
 async function _obtenerDatosReporte() {
   const params = _obtenerParamsReporte();
   const query  = params.toString();
   const url    = `${getBaseUrl()}/api/attendance/report.php${query ? `?${query}` : ''}`;
- 
+
   const res  = await fetch(url);
   const json = await res.json();
- 
+
   if (!res.ok || !json.ok) {
     throw new Error(json?.message || 'No se pudo cargar el reporte.');
   }
- 
+
   return {
     params,
     summary: json.summary || { total: 0, 'Asistió': 0, 'Retardo': 0, 'No asistió': 0 },
     records: Array.isArray(json.records) ? json.records : []
   };
 }
- 
+
 function _construirElementoPdf({ params, summary, records }) {
   const df = params.get('date_from');
   const dt = params.get('date_to');
   const st = params.get('status');
- 
+
   const filtrosTexto = [
     (df && dt) ? `Del ${df} al ${dt}` : (df ? `Desde ${df}` : (dt ? `Hasta ${dt}` : 'Todas las fechas')),
     st ? `Estado: ${st}` : 'Estado: Todos'
   ].join(' · ');
- 
+
   const filasHtml = records.length > 0
     ? records.map((reg) => `
         <tr>
@@ -53,7 +53,7 @@ function _construirElementoPdf({ params, summary, records }) {
         </tr>
       `).join('')
     : '<tr><td colspan="7" style="text-align:center;">Sin registros para el filtro seleccionado.</td></tr>';
- 
+
   const contenedor = document.createElement('div');
   contenedor.innerHTML = `
     <style>
@@ -90,25 +90,25 @@ function _construirElementoPdf({ params, summary, records }) {
       </table>
     </div>
   `;
- 
+
   return contenedor;
 }
- 
+
 async function descargarReportePDF() {
   if (typeof html2pdf === 'undefined') {
     showToast?.('Error', 'No se cargó la librería para generar PDF.', 'danger');
     return;
   }
- 
+
   try {
     setLoading?.(true);
- 
+
     const data = await _obtenerDatosReporte();
     const df   = data.params.get('date_from');
     const dt   = data.params.get('date_to');
     const fecha = (df && dt) ? `${df}_a_${dt}` : (df || dt || new Date().toISOString().slice(0, 10));
     const filename = `reporte_asistencia_${fecha}.pdf`;
- 
+
     await html2pdf().set({
       margin:      10,
       filename,
@@ -116,7 +116,7 @@ async function descargarReportePDF() {
       html2canvas: { scale: 2, useCORS: true },
       jsPDF:       { unit: 'mm', format: 'letter', orientation: 'landscape' }
     }).from(_construirElementoPdf(data)).save();
- 
+
     showToast?.('PDF generado', `Se descargó ${filename}`, 'success');
   } catch (err) {
     console.error('[Reportes] Error al generar PDF:', err);
@@ -125,20 +125,19 @@ async function descargarReportePDF() {
     setLoading?.(false);
   }
 }
- 
+
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('reportFilterForm');
   if (!form) return;
- 
+
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     descargarReportePDF();
   });
- 
+
   document.getElementById('btnResetFilters')?.addEventListener('click', () => {
     form.reset();
   });
- 
+
   document.getElementById('btnDownloadPdf')?.addEventListener('click', descargarReportePDF);
 });
- 

@@ -1,22 +1,30 @@
+/**
+ * qr-scanner.js
+ * Controla la cámara (únicamente visual/decorativa, sin decodificación QR),
+ * el formulario manual y el envío de marcajes al servidor.
+ * Si la red falla, guarda en IndexedDB (offline).
+ */
+
 let mediaStream = null;
 let isScanning  = false;
- 
+
 function resolveApiUrl() {
   const base = typeof getBaseUrl === 'function' ? getBaseUrl() : '/ERPSC';
   return `${String(base).replace(/\/+$/, '')}/api/attendance/register.php`;
 }
- 
- 
+
+/* ─── Cámara (solo visual/decorativa, sin lectura de QR) ─────────────────── */
+
 async function startCamera() {
   if (isScanning) return;
   const readerEl = document.getElementById('qr-reader');
   if (!readerEl) return;
- 
+
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     readerEl.textContent = 'Tu navegador no soporta acceso a la cámara.';
     return;
   }
- 
+
   try {
     try {
       mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -29,7 +37,7 @@ async function startCamera() {
         audio: false
       });
     }
- 
+
     const video = document.createElement('video');
     video.autoplay = true;
     video.playsInline = true;
@@ -38,7 +46,7 @@ async function startCamera() {
     video.style.height = '100%';
     video.style.objectFit = 'cover';
     video.srcObject = mediaStream;
- 
+
     readerEl.innerHTML = '';
     readerEl.appendChild(video);
     isScanning = true;
@@ -47,7 +55,7 @@ async function startCamera() {
     console.error(err);
   }
 }
- 
+
 async function stopCamera() {
   if (!isScanning && !mediaStream) return;
   try {
@@ -62,7 +70,9 @@ async function stopCamera() {
     console.error(err);
   }
 }
- 
+
+/* ─── Registro de marcaje (online / offline) ─────────────────────────────── */
+
 function generarUUID() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -72,13 +82,13 @@ function generarUUID() {
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 }
- 
+
 async function registrarMarcaje(eNumber, eventType, source) {
   const clientUuid = generarUUID();
   const ahora      = new Date();
   const timestamp  = ahora.toISOString();
   const horaLocal  = ahora.toLocaleTimeString('es-MX', { hour12: false });
- 
+
   const payload = {
     e_number:    eNumber,
     event_type:  eventType,
@@ -86,21 +96,21 @@ async function registrarMarcaje(eNumber, eventType, source) {
     client_uuid: clientUuid,
     timestamp:   timestamp
   };
- 
+
   if (!navigator.onLine) {
     await _guardarOfflineYNotificar(payload, horaLocal);
     return;
   }
- 
+
   try {
     const res = await fetch(resolveApiUrl(), {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify(payload)
     });
- 
+
     const json = await res.json();
- 
+
     if (json.ok) {
       if (typeof actualizarTablaRecientes === 'function') {
         actualizarTablaRecientes({
@@ -132,12 +142,40 @@ async function registrarMarcaje(eNumber, eventType, source) {
     await _guardarOfflineYNotificar(payload, horaLocal);
   }
 }
- 
- 
+
+async function _guardarOfflineYNotificar(payload, horaLocal) {
+  if (typeof guardarOffline === 'function') {
+    await guardarOffline(payload);
+  }
+  if (typeof actualizarTablaRecientes === 'function') {
+    actualizarTablaRecientes({
+      e_number:    payload.e_number,
+      event_type:  payload.event_type,
+      check_time:  horaLocal || new Date().toLocaleTimeString('es-MX', { hour12: false }),
+      source:      payload.source,
+      client_uuid: payload.client_uuid,
+      is_offline:  true
+    });
+  }
+  if (typeof actualizarContadorCola === 'function') {
+    await actualizarContadorCola();
+  }
+  if (typeof playBeepSound === 'function') playBeepSound(false);
+  if (typeof showToast === 'function') {
+    showToast(
+      'Sin conexión',
+      `Guardado local: ${payload.e_number} (${payload.event_type})`,
+      'warning'
+    );
+  }
+}
+
+/* ─── Inicialización ─────────────────────────────────────────────────────── */
+
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnStartCamera')?.addEventListener('click', startCamera);
   document.getElementById('btnStopCamera')?.addEventListener('click', stopCamera);
- 
+
   document.getElementById('manualCheckForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = document.getElementById('manualEmployeeNumber');
@@ -147,4 +185,3 @@ document.addEventListener('DOMContentLoaded', () => {
     input.value = '';
   });
 });
- 
