@@ -1,61 +1,64 @@
+// Construir parámetros de consulta desde los filtros del formulario
 function _obtenerParamsReporte() {
-  const params = new URLSearchParams();
-  const dateFrom = document.getElementById('reportDateFrom')?.value || '';
-  const dateTo   = document.getElementById('reportDateTo')?.value || '';
-  const status   = document.getElementById('reportStatus')?.value || '';
+  const queryParams = new URLSearchParams();
+  const dateFrom    = document.getElementById('reportDateFrom')?.value || '';
+  const dateTo      = document.getElementById('reportDateTo')?.value || '';
+  const status      = document.getElementById('reportStatus')?.value || '';
 
-  if (dateFrom) params.set('date_from', dateFrom);
-  if (dateTo)   params.set('date_to', dateTo);
-  if (status)   params.set('status', status);
+  if (dateFrom) queryParams.set('date_from', dateFrom);
+  if (dateTo)   queryParams.set('date_to', dateTo);
+  if (status)   queryParams.set('status', status);
 
-  return params;
+  return queryParams;
 }
 
+// Consultar registros y resumen del reporte en la API
 async function _obtenerDatosReporte() {
-  const params = _obtenerParamsReporte();
-  const query  = params.toString();
-  const url    = `${getBaseUrl()}/api/attendance/report.php${query ? `?${query}` : ''}`;
+  const queryParams = _obtenerParamsReporte();
+  const queryString = queryParams.toString();
+  const requestUrl  = `${getBaseUrl()}/api/attendance/report.php${queryString ? `?${queryString}` : ''}`;
 
-  const res  = await fetch(url);
-  const json = await res.json();
+  const response = await fetch(requestUrl);
+  const data     = await response.json();
 
-  if (!res.ok || !json.ok) {
-    throw new Error(json?.message || 'No se pudo cargar el reporte.');
+  if (!response.ok || !data.ok) {
+    throw new Error(data?.message || 'No se pudo cargar el reporte.');
   }
 
   return {
-    params,
-    summary: json.summary || { total: 0, 'Asistió': 0, 'Retardo': 0, 'No asistió': 0 },
-    records: Array.isArray(json.records) ? json.records : []
+    params:  queryParams,
+    summary: data.summary || { total: 0, 'Asistió': 0, 'Retardo': 0, 'No asistió': 0 },
+    records: Array.isArray(data.records) ? data.records : []
   };
 }
 
+// Armar el HTML del reporte para generar el documento PDF
 function _construirElementoPdf({ params, summary, records }) {
-  const df = params.get('date_from');
-  const dt = params.get('date_to');
-  const st = params.get('status');
+  const dateFrom = params.get('date_from');
+  const dateTo   = params.get('date_to');
+  const status   = params.get('status');
 
-  const filtrosTexto = [
-    (df && dt) ? `Del ${df} al ${dt}` : (df ? `Desde ${df}` : (dt ? `Hasta ${dt}` : 'Todas las fechas')),
-    st ? `Estado: ${st}` : 'Estado: Todos'
+  const filtersText = [
+    (dateFrom && dateTo) ? `Del ${dateFrom} al ${dateTo}` : (dateFrom ? `Desde ${dateFrom}` : (dateTo ? `Hasta ${dateTo}` : 'Todas las fechas')),
+    status ? `Estado: ${status}` : 'Estado: Todos'
   ].join(' · ');
 
-  const filasHtml = records.length > 0
-    ? records.map((reg) => `
+  const rowsHtml = records.length > 0
+    ? records.map((record) => `
         <tr>
-          <td>${escapeHtml(reg.e_number || '')}</td>
-          <td>${escapeHtml(reg.full_name || '')}</td>
-          <td>${escapeHtml(reg.event_label || reg.event_type || '')}</td>
-          <td>${escapeHtml(reg.check_date || '')}</td>
-          <td>${escapeHtml(reg.check_time || '')}</td>
-          <td>${escapeHtml(reg.source || '')}</td>
-          <td>${escapeHtml(reg.status || 'Asistió')}</td>
+          <td>${escapeHtml(record.e_number || '')}</td>
+          <td>${escapeHtml(record.full_name || '')}</td>
+          <td>${escapeHtml(record.event_label || record.event_type || '')}</td>
+          <td>${escapeHtml(record.check_date || '')}</td>
+          <td>${escapeHtml(record.check_time || '')}</td>
+          <td>${escapeHtml(record.source || '')}</td>
+          <td>${escapeHtml(record.status || 'Asistió')}</td>
         </tr>
       `).join('')
     : '<tr><td colspan="7" style="text-align:center;">Sin registros para el filtro seleccionado.</td></tr>';
 
-  const contenedor = document.createElement('div');
-  contenedor.innerHTML = `
+  const container = document.createElement('div');
+  container.innerHTML = `
     <style>
       .pdf-wrap { font-family: Arial, sans-serif; color: #212529; padding: 6px; }
       .pdf-wrap h4 { margin: 0 0 4px; }
@@ -67,7 +70,7 @@ function _construirElementoPdf({ params, summary, records }) {
     </style>
     <div class="pdf-wrap">
       <h4>Reporte de Asistencia</h4>
-      <p class="pdf-meta">${escapeHtml(filtrosTexto)}</p>
+      <p class="pdf-meta">${escapeHtml(filtersText)}</p>
       <p class="pdf-summary">
         <strong>Total:</strong> ${Number(summary.total ?? 0)} |
         <strong>Asistió:</strong> ${Number(summary['Asistió'] ?? 0)} |
@@ -86,14 +89,15 @@ function _construirElementoPdf({ params, summary, records }) {
             <th>Estado</th>
           </tr>
         </thead>
-        <tbody>${filasHtml}</tbody>
+        <tbody>${rowsHtml}</tbody>
       </table>
     </div>
   `;
 
-  return contenedor;
+  return container;
 }
 
+// Generar y descargar el archivo PDF del reporte actual
 async function descargarReportePDF() {
   if (typeof html2pdf === 'undefined') {
     showToast?.('Error', 'No se cargó la librería para generar PDF.', 'danger');
@@ -103,40 +107,41 @@ async function descargarReportePDF() {
   try {
     setLoading?.(true);
 
-    const data = await _obtenerDatosReporte();
-    const df   = data.params.get('date_from');
-    const dt   = data.params.get('date_to');
-    const fecha = (df && dt) ? `${df}_a_${dt}` : (df || dt || new Date().toISOString().slice(0, 10));
-    const filename = `reporte_asistencia_${fecha}.pdf`;
+    const reportData = await _obtenerDatosReporte();
+    const dateFrom   = reportData.params.get('date_from');
+    const dateTo     = reportData.params.get('date_to');
+    const dateLabel  = (dateFrom && dateTo) ? `${dateFrom}_a_${dateTo}` : (dateFrom || dateTo || new Date().toISOString().slice(0, 10));
+    const fileName   = `reporte_asistencia_${dateLabel}.pdf`;
 
     await html2pdf().set({
       margin:      10,
-      filename,
+      filename:    fileName,
       image:       { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true },
       jsPDF:       { unit: 'mm', format: 'letter', orientation: 'landscape' }
-    }).from(_construirElementoPdf(data)).save();
+    }).from(_construirElementoPdf(reportData)).save();
 
-    showToast?.('PDF generado', `Se descargó ${filename}`, 'success');
-  } catch (err) {
-    console.error('[Reportes] Error al generar PDF:', err);
-    showToast?.('Error', err?.message || 'No se pudo descargar el archivo PDF.', 'danger');
+    showToast?.('PDF generado', `Se descargó ${fileName}`, 'success');
+  } catch (error) {
+    console.error('[Reportes] Error al generar PDF:', error);
+    showToast?.('Error', error?.message || 'No se pudo descargar el archivo PDF.', 'danger');
   } finally {
     setLoading?.(false);
   }
 }
 
+// Inicializar eventos del formulario de filtros y descarga PDF
 document.addEventListener('DOMContentLoaded', () => {
-  const form = document.getElementById('reportFilterForm');
-  if (!form) return;
+  const filterForm = document.getElementById('reportFilterForm');
+  if (!filterForm) return;
 
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
+  filterForm.addEventListener('submit', (event) => {
+    event.preventDefault();
     descargarReportePDF();
   });
 
   document.getElementById('btnResetFilters')?.addEventListener('click', () => {
-    form.reset();
+    filterForm.reset();
   });
 
   document.getElementById('btnDownloadPdf')?.addEventListener('click', descargarReportePDF);

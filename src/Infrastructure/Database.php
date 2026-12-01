@@ -9,11 +9,11 @@ use RuntimeException;
 
 final class Database
 {
-    // Instancia única de la conexión 
+    // Instancia única de la conexión
     private static ?mysqli $connection = null;
 
     // Caché en memoria para saber si attendance_logs tiene la columna status
-    private static ?bool $hasAttendanceStatusColumn = null;
+    private static ?bool $has_status_column = null;
 
     /**
      * Devuelve la conexión mysqli, creándola si aún no existe.
@@ -22,36 +22,42 @@ final class Database
      */
     public static function getConnection(): mysqli
     {
+        // Reutilizar la conexión activa si ya fue creada
         if (self::$connection instanceof mysqli) {
             return self::$connection;
         }
 
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
+        // Leer configuración de conexión desde variables de entorno
         $host     = getenv('ERSPC_DB_HOST') ?: 'localhost';
-        $port     = (int) (getenv('ERSPC_DB_PORT') ?: 3306);$dbName   = getenv('ERSPC_DB_NAME') ?: 'erpsc_db';
-        $username = getenv('ERSPC_DB_USER') ?: 'root';$password = getenv('ERSPC_DB_PASS') ?: '';
+        $port     = (int) (getenv('ERSPC_DB_PORT') ?: 3306);
+        $db_name  = getenv('ERSPC_DB_NAME') ?: 'erpsc_db';
+        $user     = getenv('ERSPC_DB_USER') ?: 'root';
+        $password = getenv('ERSPC_DB_PASS') ?: '';
 
+        // Abrir conexión MySQLi con codificación utf8mb4
         try {
-            $mysqli = new mysqli($host,$username, $password,$dbName, $port);$mysqli->set_charset('utf8mb4');
-            self::$connection =$mysqli;
+            $conn = new mysqli($host, $user, $password, $db_name, $port);
+            $conn->set_charset('utf8mb4');
+            self::$connection = $conn;
             return self::$connection;
-        } catch (\Throwable $e) {
-            error_log('Error de conexión MySQLi: ' . $e->getMessage());
+        } catch (\Throwable $error) {
+            error_log('Error de conexión MySQLi: ' . $error->getMessage());
             throw new RuntimeException('No se pudo conectar a la base de datos.');
         }
     }
 
     // Verifica si la tabla attendance_logs cuenta con la columna `status`
-     
     public static function hasAttendanceStatusColumn(): bool
     {
-        if (self::$hasAttendanceStatusColumn !== null) {
-            return self::$hasAttendanceStatusColumn;
+        if (self::$has_status_column !== null) {
+            return self::$has_status_column;
         }
 
-        $db = self::getConnection();
-        $stmt =$db->prepare(
+        // Consultar INFORMATION_SCHEMA para detectar la columna status
+        $conn = self::getConnection();
+        $stmt = $conn->prepare(
             'SELECT 1
              FROM INFORMATION_SCHEMA.COLUMNS
              WHERE TABLE_SCHEMA = DATABASE()
@@ -60,12 +66,15 @@ final class Database
              LIMIT 1'
         );
 
-        $tableName  = 'attendance_logs';
-        $columnName = 'status';$stmt->bind_param('ss', $tableName,$columnName);
-        $stmt->execute();$result = $stmt->get_result();$exists = $result !== false &&$result->num_rows > 0;
+        $table_name  = 'attendance_logs';
+        $column_name = 'status';
+        $stmt->bind_param('ss', $table_name, $column_name);
+        $stmt->execute();
+        $result     = $stmt->get_result();
+        $has_column = $result !== false && $result->num_rows > 0;
         $stmt->close();
 
-        self::$hasAttendanceStatusColumn =$exists;
-        return $exists;
+        self::$has_status_column = $has_column;
+        return $has_column;
     }
 }

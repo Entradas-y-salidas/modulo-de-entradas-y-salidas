@@ -1,27 +1,20 @@
-/**
- * qr-scanner.js
- * Controla la cámara (únicamente visual/decorativa, sin decodificación QR),
- * el formulario manual y el envío de marcajes al servidor.
- * Si la red falla, guarda en IndexedDB (offline).
- */
-
 let mediaStream = null;
 let isScanning  = false;
 
+// Construir URL del endpoint de registro de asistencia
 function resolveApiUrl() {
-  const base = typeof getBaseUrl === 'function' ? getBaseUrl() : '/ERPSC';
-  return `${String(base).replace(/\/+$/, '')}/api/attendance/register.php`;
+  const baseUrl = typeof getBaseUrl === 'function' ? getBaseUrl() : '/ERPSC';
+  return `${String(baseUrl).replace(/\/+$/, '')}/api/attendance/register.php`;
 }
 
-/* ─── Cámara (solo visual/decorativa, sin lectura de QR) ─────────────────── */
-
+// Iniciar la cámara y mostrar el video en el lector QR
 async function startCamera() {
   if (isScanning) return;
-  const readerEl = document.getElementById('qr-reader');
-  if (!readerEl) return;
+  const scannerBox = document.getElementById('qr-reader');
+  if (!scannerBox) return;
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    readerEl.textContent = 'Tu navegador no soporta acceso a la cámara.';
+    scannerBox.textContent = 'Tu navegador no soporta acceso a la cámara.';
     return;
   }
 
@@ -38,24 +31,25 @@ async function startCamera() {
       });
     }
 
-    const video = document.createElement('video');
-    video.autoplay = true;
-    video.playsInline = true;
-    video.muted = true;
-    video.style.width = '100%';
-    video.style.height = '100%';
-    video.style.objectFit = 'cover';
-    video.srcObject = mediaStream;
+    const videoElement = document.createElement('video');
+    videoElement.autoplay = true;
+    videoElement.playsInline = true;
+    videoElement.muted = true;
+    videoElement.style.width = '100%';
+    videoElement.style.height = '100%';
+    videoElement.style.objectFit = 'cover';
+    videoElement.srcObject = mediaStream;
 
-    readerEl.innerHTML = '';
-    readerEl.appendChild(video);
+    scannerBox.innerHTML = '';
+    scannerBox.appendChild(videoElement);
     isScanning = true;
-  } catch (err) {
-    readerEl.textContent = 'Error al abrir la cámara: ' + err.message;
-    console.error(err);
+  } catch (error) {
+    scannerBox.textContent = 'Error al abrir la cámara: ' + error.message;
+    console.error(error);
   }
 }
 
+// Detener la cámara y restaurar el estado del visor
 async function stopCamera() {
   if (!isScanning && !mediaStream) return;
   try {
@@ -64,75 +58,79 @@ async function stopCamera() {
       mediaStream = null;
     }
     isScanning = false;
-    const readerEl = document.getElementById('qr-reader');
-    if (readerEl) readerEl.textContent = 'Cámara detenida';
-  } catch (err) {
-    console.error(err);
+    const scannerBox = document.getElementById('qr-reader');
+    if (scannerBox) scannerBox.textContent = 'Cámara detenida';
+  } catch (error) {
+    console.error(error);
   }
 }
 
 /* ─── Registro de marcaje (online / offline) ─────────────────────────────── */
 
+// Generar identificador único para evitar registros duplicados
 function generarUUID() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const randomValue = (Math.random() * 16) | 0;
+    return (char === 'x' ? randomValue : (randomValue & 0x3) | 0x8).toString(16);
   });
 }
 
-async function registrarMarcaje(eNumber, eventType, source) {
-  const clientUuid = generarUUID();
-  const ahora      = new Date();
-  const timestamp  = ahora.toISOString();
-  const horaLocal  = ahora.toLocaleTimeString('es-MX', { hour12: false });
+// Enviar el marcaje al servidor o guardarlo en cola local si falla la conexión
+async function registrarMarcaje(employeeNumber, eventType, source) {
+  const clientUuid   = generarUUID();
+  const now          = new Date();
+  const isoTimestamp = now.toISOString();
+  const localTime    = now.toLocaleTimeString('es-MX', { hour12: false });
 
-  const payload = {
-    e_number:    eNumber,
+  const attendancePayload = {
+    e_number:    employeeNumber,
     event_type:  eventType,
     source:      source,
     client_uuid: clientUuid,
-    timestamp:   timestamp
+    timestamp:   isoTimestamp
   };
 
+  // Guardar en cola offline si no hay conexión
   if (!navigator.onLine) {
-    await _guardarOfflineYNotificar(payload, horaLocal);
+    await _guardarOfflineYNotificar(attendancePayload, localTime);
     return;
   }
 
-  let json;
+  let responseData;
   try {
-    const res = await fetch(resolveApiUrl(), {
+    const response = await fetch(resolveApiUrl(), {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(payload)
+      body:    JSON.stringify(attendancePayload)
     });
 
-    const rawText = await res.text();
+    const responseText = await response.text();
     try {
-      json = JSON.parse(rawText);
-    } catch (parseErr) {
-      console.error('[Registro] Respuesta no-JSON de register.php:', rawText);
-      await _guardarOfflineYNotificar(payload, horaLocal);
+      responseData = JSON.parse(responseText);
+    } catch (parseError) {
+      console.error('[Registro] Respuesta no-JSON de register.php:', responseText);
+      await _guardarOfflineYNotificar(attendancePayload, localTime);
       return;
     }
-  } catch (err) {
-    console.warn('[Registro] fetch falló, guardando offline:', err);
-    await _guardarOfflineYNotificar(payload, horaLocal);
+  } catch (error) {
+    console.warn('[Registro] fetch falló, guardando offline:', error);
+    await _guardarOfflineYNotificar(attendancePayload, localTime);
     return;
   }
 
-  if (json.ok) {
+  // Actualizar tabla reciente y mostrar notificación según la respuesta
+  if (responseData.ok) {
     if (typeof actualizarTablaRecientes === 'function') {
       actualizarTablaRecientes({
-        id:          json.log_id || null,
-        e_number:    json.user?.e_number || eNumber,
-        event_type:  json.event?.code    || eventType,
-        event_label: json.event?.label   || eventType,
-        check_time:  json.check_time     || horaLocal,
-        status:      json.status         || 'Asistió',
+        id:          responseData.log_id || null,
+        e_number:    responseData.user?.e_number || employeeNumber,
+        event_type:  responseData.event?.code    || eventType,
+        event_label: responseData.event?.label   || eventType,
+        check_time:  responseData.check_time     || localTime,
+        status:      responseData.status         || 'Asistió',
         source:      source,
         client_uuid: clientUuid,
         is_offline:  false
@@ -140,29 +138,30 @@ async function registrarMarcaje(eNumber, eventType, source) {
     }
     if (typeof playBeepSound === 'function') playBeepSound(true);
     if (typeof showToast === 'function') {
-      const nombre = json.user?.full_name || eNumber;
-      const estadoTexto = json.status ? ` (${json.status})` : '';
-      showToast('Marcaje OK', `${nombre} → ${json.event?.label || eventType}${estadoTexto}`, 'success');
+      const employeeName = responseData.user?.full_name || employeeNumber;
+      const statusText   = responseData.status ? ` (${responseData.status})` : '';
+      showToast('Marcaje OK', `${employeeName} → ${responseData.event?.label || eventType}${statusText}`, 'success');
     }
   } else {
     if (typeof playBeepSound === 'function') playBeepSound(false);
     if (typeof showToast === 'function') {
-      showToast('Error', json.message || 'No se pudo registrar.', 'danger');
+      showToast('Error', responseData.message || 'No se pudo registrar.', 'danger');
     }
   }
 }
 
-async function _guardarOfflineYNotificar(payload, horaLocal) {
+// Almacenar marcaje pendiente en IndexedDB y notificar al usuario
+async function _guardarOfflineYNotificar(attendancePayload, localTime) {
   if (typeof guardarOffline === 'function') {
-    await guardarOffline(payload);
+    await guardarOffline(attendancePayload);
   }
   if (typeof actualizarTablaRecientes === 'function') {
     actualizarTablaRecientes({
-      e_number:    payload.e_number,
-      event_type:  payload.event_type,
-      check_time:  horaLocal || new Date().toLocaleTimeString('es-MX', { hour12: false }),
-      source:      payload.source,
-      client_uuid: payload.client_uuid,
+      e_number:    attendancePayload.e_number,
+      event_type:  attendancePayload.event_type,
+      check_time:  localTime || new Date().toLocaleTimeString('es-MX', { hour12: false }),
+      source:      attendancePayload.source,
+      client_uuid: attendancePayload.client_uuid,
       is_offline:  true
     });
   }
@@ -173,7 +172,7 @@ async function _guardarOfflineYNotificar(payload, horaLocal) {
   if (typeof showToast === 'function') {
     showToast(
       'Sin conexión',
-      `Guardado local: ${payload.e_number} (${payload.event_type})`,
+      `Guardado local: ${attendancePayload.e_number} (${attendancePayload.event_type})`,
       'warning'
     );
   }
@@ -181,16 +180,17 @@ async function _guardarOfflineYNotificar(payload, horaLocal) {
 
 /* ─── Inicialización ─────────────────────────────────────────────────────── */
 
+// Conectar botones de cámara y formulario de registro manual al cargar la vista
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnStartCamera')?.addEventListener('click', startCamera);
   document.getElementById('btnStopCamera')?.addEventListener('click', stopCamera);
 
-  document.getElementById('manualCheckForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = document.getElementById('manualEmployeeNumber');
-    const val   = input?.value.trim();
-    if (!val) return;
-    registrarMarcaje(val, document.getElementById('selectEvent')?.value || 'entrada', 'manual');
-    input.value = '';
+  document.getElementById('manualCheckForm')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const employeeInput  = document.getElementById('manualEmployeeNumber');
+    const employeeNumber = employeeInput?.value.trim();
+    if (!employeeNumber) return;
+    registrarMarcaje(employeeNumber, document.getElementById('selectEvent')?.value || 'entrada', 'manual');
+    employeeInput.value = '';
   });
 });

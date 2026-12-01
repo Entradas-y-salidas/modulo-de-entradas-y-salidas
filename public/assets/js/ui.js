@@ -1,73 +1,78 @@
+// Obtener la URL base del proyecto desde el atributo data-base-url
 function getBaseUrl() {
   return document.body.dataset.baseUrl || '/ERPSC';
 }
 
 /* ─── Loading overlay ────────────────────────────────────────────────────── */
 
+// Mostrar u ocultar el overlay de carga global
 function setLoading(isLoading) {
-  const overlay = document.getElementById('loading');
-  if (!overlay) return;
-  overlay.classList.toggle('d-none', !isLoading);
+  const loadingOverlay = document.getElementById('loading');
+  if (!loadingOverlay) return;
+  loadingOverlay.classList.toggle('d-none', !isLoading);
 }
 
 /* ─── Toasts de Bootstrap ────────────────────────────────────────────────── */
 
+// Mostrar notificación temporal Bootstrap en la esquina inferior
 function showToast(title, message, type = 'success') {
-  const container = document.getElementById('toastContainer');
-  if (!container) return;
+  const toastContainer = document.getElementById('toastContainer');
+  if (!toastContainer) return;
 
-  const bgClass = {
+  const toastColorClass = {
     success: 'text-bg-success',
     danger:  'text-bg-danger',
     warning: 'text-bg-warning'
   }[type] || 'text-bg-secondary';
 
-  const el = document.createElement('div');
-  el.className = `toast ${bgClass} border-0 mb-2`;
-  el.innerHTML = `
+  const toastElement = document.createElement('div');
+  toastElement.className = `toast ${toastColorClass} border-0 mb-2`;
+  toastElement.innerHTML = `
     <div class="d-flex">
       <div class="toast-body"><strong>${escapeHtml(title)}:</strong> ${escapeHtml(message)}</div>
       <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
     </div>
   `;
-  container.appendChild(el);
-  const toast = new bootstrap.Toast(el, { delay: 3500 });
-  toast.show();
-  el.addEventListener('hidden.bs.toast', () => el.remove());
+  toastContainer.appendChild(toastElement);
+  const toastInstance = new bootstrap.Toast(toastElement, { delay: 3500 });
+  toastInstance.show();
+  toastElement.addEventListener('hidden.bs.toast', () => toastElement.remove());
 }
 
 /* ─── Beep de confirmación ───────────────────────────────────────────────── */
 
-function playBeepSound(ok = true) {
+// Reproducir sonido corto de éxito o error usando Web Audio API
+function playBeepSound(isSuccess = true) {
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    osc.frequency.value = ok ? 800 : 250;
-    osc.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.15);
-  } catch (e) { /* El navegador puede bloquear AudioContext sin interacción previa */ }
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator   = audioContext.createOscillator();
+    oscillator.frequency.value = isSuccess ? 800 : 250;
+    oscillator.connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.15);
+  } catch (error) { /* El navegador puede bloquear AudioContext sin interacción previa */ }
 }
 
 /* ─── Actualización de estado en servidor ────────────────────────────────── */
 
+// Enviar al servidor el cambio de estado de un registro
 if (typeof window.actualizarEstadoRegistro !== 'function') {
-  window.actualizarEstadoRegistro = async function (id, status) {
+  window.actualizarEstadoRegistro = async function (recordId, newStatus) {
     try {
-      const res = await fetch(`${getBaseUrl()}/api/attendance/update_status.php`, {
+      const response = await fetch(`${getBaseUrl()}/api/attendance/update_status.php`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ id: Number(id), status })
+        body:    JSON.stringify({ id: Number(recordId), status: newStatus })
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        showToast('Error', json?.message || 'No se pudo actualizar el estado.', 'danger');
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        showToast('Error', result?.message || 'No se pudo actualizar el estado.', 'danger');
         return false;
       }
-      showToast('Estado actualizado', `Nuevo estado: ${status}`, 'success');
+      showToast('Estado actualizado', `Nuevo estado: ${newStatus}`, 'success');
       return true;
-    } catch (err) {
-      console.error('[Estado] Error al actualizar:', err);
+    } catch (error) {
+      console.error('[Estado] Error al actualizar:', error);
       showToast('Error', 'Error de conexión al actualizar el estado.', 'danger');
       return false;
     }
@@ -84,25 +89,26 @@ const BADGE_ESTADO_MAP = {
   'No asistió': 'bg-danger'
 };
 
-function _crearBadgeEstado(item) {
-  if (item.is_offline) {
+// Generar badge de estado y selector editable cuando el registro tiene ID
+function _crearBadgeEstado(record) {
+  if (record.is_offline) {
     return '<span class="badge bg-warning text-dark">Offline</span>';
   }
-  if (item.source === 'sync' && !item.status) {
+  if (record.source === 'sync' && !record.status) {
     return '<span class="badge bg-info text-dark">Sync</span>';
   }
 
-  const estado = item.status || 'Asistió';
-  const badgeClass = BADGE_ESTADO_MAP[estado] || 'bg-secondary';
-  const badgeHtml = `<span class="badge ${badgeClass} js-recent-status-badge">${escapeHtml(estado)}</span>`;
+  const currentStatus   = record.status || 'Asistió';
+  const badgeColorClass = BADGE_ESTADO_MAP[currentStatus] || 'bg-secondary';
+  const badgeHtml       = `<span class="badge ${badgeColorClass} js-recent-status-badge">${escapeHtml(currentStatus)}</span>`;
 
-  if (!item.id) {
+  if (!record.id) {
     return badgeHtml;
   }
 
-  const opciones = ESTADOS_ASISTENCIA.map((opt) => {
-    const selected = opt === estado ? 'selected' : '';
-    return `<option value="${opt}" ${selected}>${opt}</option>`;
+  const optionsHtml = ESTADOS_ASISTENCIA.map((statusOption) => {
+    const selectedAttr = statusOption === currentStatus ? 'selected' : '';
+    return `<option value="${statusOption}" ${selectedAttr}>${statusOption}</option>`;
   }).join('');
 
   return `
@@ -111,85 +117,88 @@ function _crearBadgeEstado(item) {
       <select
         class="form-select form-select-sm py-0 px-1 js-recent-status-select"
         style="width: auto; font-size: 0.75rem;"
-        data-id="${Number(item.id)}"
-        data-prev="${escapeHtml(estado)}"
+        data-id="${Number(record.id)}"
+        data-prev="${escapeHtml(currentStatus)}"
         aria-label="Cambiar estado de asistencia"
-      >${opciones}</select>
+      >${optionsHtml}</select>
     </div>
   `;
 }
 
-function actualizarTablaRecientes(item) {
-  const tbody    = document.getElementById('recentChecksBody');
-  const emptyRow = document.getElementById('emptyChecksRow');
-  if (!tbody || !item) return;
+// Insertar o actualizar una fila en la tabla de marcajes recientes
+function actualizarTablaRecientes(record) {
+  const tableBody = document.getElementById('recentChecksBody');
+  const emptyRow  = document.getElementById('emptyChecksRow');
+  if (!tableBody || !record) return;
 
   if (emptyRow) emptyRow.remove();
 
-  const eventoTexto = item.event_label || item.event_type || '';
-  const badgeHtml   = _crearBadgeEstado(item);
-  const celdasHtml  = `
-    <td>${escapeHtml(item.e_number || '')}</td>
-    <td>${escapeHtml(eventoTexto)}</td>
-    <td>${escapeHtml(item.check_time || '')}</td>
-    <td>${badgeHtml}</td>
+  const eventLabel      = record.event_label || record.event_type || '';
+  const statusBadgeHtml = _crearBadgeEstado(record);
+  const rowCellsHtml    = `
+    <td>${escapeHtml(record.e_number || '')}</td>
+    <td>${escapeHtml(eventLabel)}</td>
+    <td>${escapeHtml(record.check_time || '')}</td>
+    <td>${statusBadgeHtml}</td>
   `;
 
-  if (item.client_uuid) {
-    const filaExistente = tbody.querySelector(`tr[data-uuid="${CSS.escape(item.client_uuid)}"]`);
-    if (filaExistente) {
-      filaExistente.innerHTML = celdasHtml;
+  if (record.client_uuid) {
+    const existingRow = tableBody.querySelector(`tr[data-uuid="${CSS.escape(record.client_uuid)}"]`);
+    if (existingRow) {
+      existingRow.innerHTML = rowCellsHtml;
       return;
     }
   }
 
-  const tr = document.createElement('tr');
-  if (item.client_uuid) {
-    tr.dataset.uuid = item.client_uuid;
+  const row = document.createElement('tr');
+  if (record.client_uuid) {
+    row.dataset.uuid = record.client_uuid;
   }
-  tr.innerHTML = celdasHtml;
-  tbody.prepend(tr);
+  row.innerHTML = rowCellsHtml;
+  tableBody.prepend(row);
 
-  while (tbody.rows.length > 15) {
-    tbody.lastElementChild.remove();
+  while (tableBody.rows.length > 15) {
+    tableBody.lastElementChild.remove();
   }
 }
 
+// Cargar los últimos marcajes registrados desde el servidor al iniciar
 async function cargarMarcajesRecientes() {
-  const tbody = document.getElementById('recentChecksBody');
-  if (!tbody || !navigator.onLine) return;
+  const tableBody = document.getElementById('recentChecksBody');
+  if (!tableBody || !navigator.onLine) return;
 
   try {
-    const res  = await fetch(`${getBaseUrl()}/api/attendance/recent.php?limit=10`);
-    const json = await res.json();
+    const response = await fetch(`${getBaseUrl()}/api/attendance/recent.php?limit=10`);
+    const result   = await response.json();
 
-    if (!json.ok || !Array.isArray(json.records) || json.records.length === 0) {
+    if (!result.ok || !Array.isArray(result.records) || result.records.length === 0) {
       return;
     }
 
-    for (let i = json.records.length - 1; i >= 0; i--) {
-      const reg = json.records[i];
+    for (let index = result.records.length - 1; index >= 0; index--) {
+      const record = result.records[index];
       actualizarTablaRecientes({
-        id:          reg.id,
-        e_number:    reg.e_number,
-        event_type:  reg.event_type,
-        event_label: reg.event_label,
-        check_time:  reg.check_time,
-        status:      reg.status,
-        source:      reg.source,
-        client_uuid: reg.client_uuid,
+        id:          record.id,
+        e_number:    record.e_number,
+        event_type:  record.event_type,
+        event_label: record.event_label,
+        check_time:  record.check_time,
+        status:      record.status,
+        source:      record.source,
+        client_uuid: record.client_uuid,
         is_offline:  false
       });
     }
-  } catch (err) {
-    console.warn('[Recientes] No se pudieron cargar los registros previos:', err);
+  } catch (error) {
+    console.warn('[Recientes] No se pudieron cargar los registros previos:', error);
   }
 }
 
 /* ─── Escape HTML (seguridad XSS) ───────────────────────────────────────── */
 
-function escapeHtml(str) {
-  return String(str)
+// Escapar caracteres HTML para evitar inyección XSS
+function escapeHtml(value) {
+  return String(value)
     .replace(/&/g,  '&amp;')
     .replace(/</g,  '&lt;')
     .replace(/>/g,  '&gt;')
@@ -199,20 +208,22 @@ function escapeHtml(str) {
 
 /* ─── Badge de estado de red ─────────────────────────────────────────────── */
 
+// Actualizar el indicador visual de conexión en línea / sin conexión
 function updateNetworkBadge() {
-  const badge = document.getElementById('networkStatusBadge');
-  if (!badge) return;
+  const networkBadge = document.getElementById('networkStatusBadge');
+  if (!networkBadge) return;
   if (navigator.onLine) {
-    badge.className   = 'badge bg-success ms-auto';
-    badge.textContent = 'En línea';
+    networkBadge.className   = 'badge bg-success ms-auto';
+    networkBadge.textContent = 'En línea';
   } else {
-    badge.className   = 'badge bg-warning text-dark ms-auto';
-    badge.textContent = 'Sin conexión';
+    networkBadge.className   = 'badge bg-warning text-dark ms-auto';
+    networkBadge.textContent = 'Sin conexión';
   }
 }
 
 /* ─── Inicialización ─────────────────────────────────────────────────────── */
 
+// Inicializar indicadores de red, tabla reciente, cambio de estado, menú y reloj
 document.addEventListener('DOMContentLoaded', () => {
   updateNetworkBadge();
   window.addEventListener('online',  updateNetworkBadge);
@@ -220,42 +231,45 @@ document.addEventListener('DOMContentLoaded', () => {
 
   cargarMarcajesRecientes();
 
-  document.getElementById('recentChecksBody')?.addEventListener('change', async (e) => {
-    const select = e.target.closest('.js-recent-status-select');
-    if (!select) return;
+  // Escuchar cambios de estado en los marcajes recientes
+  document.getElementById('recentChecksBody')?.addEventListener('change', async (event) => {
+    const statusSelect = event.target.closest('.js-recent-status-select');
+    if (!statusSelect) return;
 
-    const id = Number(select.dataset.id);
-    const nuevoEstado = select.value;
-    const prevEstado = select.dataset.prev || 'Asistió';
+    const recordId       = Number(statusSelect.dataset.id);
+    const newStatus      = statusSelect.value;
+    const previousStatus = statusSelect.dataset.prev || 'Asistió';
 
-    select.disabled = true;
-    const ok = await window.actualizarEstadoRegistro(id, nuevoEstado);
-    select.disabled = false;
+    statusSelect.disabled = true;
+    const wasUpdated = await window.actualizarEstadoRegistro(recordId, newStatus);
+    statusSelect.disabled = false;
 
-    if (ok) {
-      select.dataset.prev = nuevoEstado;
-      const badge = select.closest('td')?.querySelector('.js-recent-status-badge');
-      if (badge) {
-        badge.className = `badge ${BADGE_ESTADO_MAP[nuevoEstado] || 'bg-secondary'} js-recent-status-badge`;
-        badge.textContent = nuevoEstado;
+    if (wasUpdated) {
+      statusSelect.dataset.prev = newStatus;
+      const statusBadge = statusSelect.closest('td')?.querySelector('.js-recent-status-badge');
+      if (statusBadge) {
+        statusBadge.className = `badge ${BADGE_ESTADO_MAP[newStatus] || 'bg-secondary'} js-recent-status-badge`;
+        statusBadge.textContent = newStatus;
       }
     } else {
-      select.value = prevEstado;
+      statusSelect.value = previousStatus;
     }
   });
 
-  const btnMenu = document.getElementById('btnToggleMenu');
-  const sidebar = document.getElementById('sidebarMenu');
-  if (btnMenu && sidebar) {
-    btnMenu.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
+  // Alternar visibilidad del menú lateral
+  const menuButton  = document.getElementById('btnToggleMenu');
+  const sidebarMenu = document.getElementById('sidebarMenu');
+  if (menuButton && sidebarMenu) {
+    menuButton.addEventListener('click', () => sidebarMenu.classList.toggle('collapsed'));
   }
 
-  const clock = document.getElementById('liveClock');
-  if (clock) {
-    const tick = () => {
-      clock.textContent = new Date().toLocaleTimeString('es-MX', { hour12: false });
+  // Actualizar reloj en tiempo real
+  const clockElement = document.getElementById('liveClock');
+  if (clockElement) {
+    const updateClock = () => {
+      clockElement.textContent = new Date().toLocaleTimeString('es-MX', { hour12: false });
     };
-    tick();
-    setInterval(tick, 1000);
+    updateClock();
+    setInterval(updateClock, 1000);
   }
 });
